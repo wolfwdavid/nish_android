@@ -9,6 +9,7 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.admin import require_admin
 
 from app.schema.changelog import (
     CreateChangelog,
@@ -40,6 +41,7 @@ router = APIRouter(
 @router.post(
     "",
     response_model=GetChangelog,
+    dependencies=[Depends(require_admin)],
 )
 async def create_changelog_route(
     data: CreateChangelog,
@@ -108,6 +110,7 @@ async def get_single_changelog_route(
 @router.get(
     "/admin/all",
     response_model=ChangelogListResponse,
+    dependencies=[Depends(require_admin)],
 )
 async def get_admin_changelogs_route(
     limit: int = Query(
@@ -139,6 +142,7 @@ async def get_admin_changelogs_route(
 @router.patch(
     "/{changelog_id}",
     response_model=GetChangelog,
+    dependencies=[Depends(require_admin)],
 )
 async def update_changelog_route(
     changelog_id: UUID,
@@ -159,6 +163,7 @@ async def update_changelog_route(
 
 @router.delete(
     "/{changelog_id}",
+    dependencies=[Depends(require_admin)],
 )
 async def delete_changelog_route(
     changelog_id: UUID,
