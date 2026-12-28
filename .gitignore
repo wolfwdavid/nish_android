@@ -86,3 +86,9 @@ media/
 # ==========================================
 ehthumbs.db
 Desktop.ini
+
+# local planning notes
+.planning/
+CLAUDE.md
+.claude/
+tasks/*.md
