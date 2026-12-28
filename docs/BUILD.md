@@ -46,7 +46,8 @@ Backend side, set in `backend/.env` to verify tokens instead of trusting the
 
 ```properties
 CLERK_JWT_ISSUER=https://your-app.clerk.accounts.dev
-CLERK_REQUIRE_JWT=false   # true to reject unverified identity claims
+CLERK_AUTHORIZED_PARTIES=https://your-web-origin   # optional azp allow-list
+# CLERK_DEV_TRUST_CLIENT_IDENTITY=true   # INSECURE, local dev without an issuer only
 ```
 
 The backend gained a `pyjwt[crypto]` dependency — run `poetry lock && poetry install`.

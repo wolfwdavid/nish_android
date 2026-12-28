@@ -47,7 +47,7 @@ origins = [
     "https://www.devmaniac.com",
 ]
 
-# Verifies Clerk JWTs when CLERK_JWT_ISSUER is set; pass-through otherwise.
+# Verifies Clerk JWTs; rejects writes and identity claims without one.
 # Added before CORSMiddleware so CORS stays outermost and still decorates
 # 401 responses for browser clients.
 app.add_middleware(ClerkJWTMiddleware)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,8 +33,13 @@ router = APIRouter(
 )
 async def sync_user_route(
     data: UserSync,
+    clerk_user_id: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
+
+    # Header is set from the verified token; the body cannot name another user.
+    if clerk_user_id:
+        data.clerk_user_id = clerk_user_id
 
     return await sync_user(
         db=db,
@@ -52,8 +57,12 @@ async def sync_user_route(
 )
 async def complete_onboarding_route(
     data: UserOnboarding,
+    clerk_user_id: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
+
+    if clerk_user_id:
+        data.clerk_user_id = clerk_user_id
 
     return await complete_onboarding(
         db=db,

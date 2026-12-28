@@ -1,18 +1,19 @@
-"""Optional Clerk JWT verification.
+"""Clerk JWT verification.
 
-When CLERK_JWT_ISSUER is configured, requests carrying an
-``Authorization: Bearer <jwt>`` header are verified against the issuer's
-JWKS. On success the token's ``sub`` claim (the Clerk user id) replaces any
-client-supplied ``clerk-user-id`` header and ``clerk_user_id`` query
-parameter, so every existing endpoint keeps working unchanged while the
-identity becomes cryptographically trustworthy. Invalid tokens are rejected
-with 401.
+Requests carrying an ``Authorization: Bearer <jwt>`` header are verified
+against the JWKS of CLERK_JWT_ISSUER. On success the token's ``sub`` claim
+(the Clerk user id) replaces any client-supplied ``clerk-user-id`` header and
+``clerk_user_id`` query parameter, so every existing endpoint keeps working
+unchanged while the identity it reads is the verified one. Invalid tokens are
+rejected with 401.
 
-With CLERK_REQUIRE_JWT=true, raw identity claims (header/query without a
-verified token) are rejected too — legacy trust-the-client mode is off.
+Without a verified token, every write (any method other than GET/HEAD/OPTIONS)
+and every request that claims an identity (header or query) is rejected with
+401. Anonymous reads of public routes pass through.
 
-Unset CLERK_JWT_ISSUER keeps the middleware as a pass-through, preserving
-current behavior.
+Fails closed: with CLERK_JWT_ISSUER unset those same requests get 503, unless
+CLERK_DEV_TRUST_CLIENT_IDENTITY=true explicitly restores the insecure
+trust-the-client behavior for local development.
 """
 
 import asyncio
@@ -27,6 +28,12 @@ from app.core.config import settings
 
 JWKS_CACHE_TTL_SECONDS = 3600.0
 
+# Floor between JWKS fetch attempts, so tokens with made-up kids (or a failing
+# JWKS endpoint) cannot turn every request into an outbound fetch.
+JWKS_MIN_REFRESH_INTERVAL_SECONDS = 10.0
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
 
 class ClerkJWTMiddleware:
     """Pure-ASGI middleware (avoids BaseHTTPMiddleware's buffering issues)."""
@@ -35,10 +42,18 @@ class ClerkJWTMiddleware:
         self.app = app
         self._keys: dict[str, object] = {}
         self._fetched_at = 0.0
+        self._attempted_at = float("-inf")
         self._lock = asyncio.Lock()
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not settings.CLERK_JWT_ISSUER:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        needs_identity = scope["method"] not in SAFE_METHODS or _claims_identity(scope)
+
+        if not settings.CLERK_JWT_ISSUER:
+            if needs_identity and not settings.CLERK_DEV_TRUST_CLIENT_IDENTITY:
+                return await _send_json(send, 503, {"detail": "Authentication is not configured"})
             return await self.app(scope, receive, send)
 
         token = _bearer_token(scope)
@@ -51,7 +66,7 @@ class ClerkJWTMiddleware:
             except httpx.HTTPError:
                 return await _send_json(send, 401, {"detail": "Unable to verify token"})
             _replace_identity(scope, sub)
-        elif settings.CLERK_REQUIRE_JWT and _claims_identity(scope):
+        elif needs_identity:
             return await _send_json(send, 401, {"detail": "Bearer token required"})
 
         await self.app(scope, receive, send)
@@ -73,12 +88,21 @@ class ClerkJWTMiddleware:
             leeway=5,
             options={"require": ["exp", "iss", "sub"]},
         )
+        # Same rule as Clerk's SDKs: azp is checked when the token carries it
+        # (tokens minted for native apps may omit it).
+        azp = payload.get("azp")
+        allowed = settings.clerk_authorized_party_list
+        if allowed and azp is not None and azp not in allowed:
+            raise jwt.InvalidTokenError("Unauthorized party")
         return payload["sub"]
 
     async def _key_for(self, kid: str | None, force_refresh: bool = False):
         async with self._lock:
-            stale = (time.monotonic() - self._fetched_at) > JWKS_CACHE_TTL_SECONDS
-            if force_refresh or stale or not self._keys:
+            now = time.monotonic()
+            stale = (now - self._fetched_at) > JWKS_CACHE_TTL_SECONDS
+            throttled = (now - self._attempted_at) < JWKS_MIN_REFRESH_INTERVAL_SECONDS
+            if (force_refresh or stale or not self._keys) and not throttled:
+                self._attempted_at = now
                 await self._refresh_keys()
             return self._keys.get(kid)
 

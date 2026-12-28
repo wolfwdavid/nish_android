@@ -11,6 +11,7 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.admin import require_admin
 
 from app.schema.support import (
     SupportTicketCreate,
@@ -207,6 +208,7 @@ async def resolve_my_ticket(
 @router.get(
     "/admin/tickets",
     response_model=list[SupportTicketResponse],
+    dependencies=[Depends(require_admin)],
 )
 async def admin_list_tickets(
     ticket_status: TicketStatus | None = Query(default=None),
@@ -239,6 +241,7 @@ async def admin_list_tickets(
 @router.patch(
     "/admin/tickets/{ticket_id}",
     response_model=SupportTicketResponse,
+    dependencies=[Depends(require_admin)],
 )
 async def admin_update_ticket(
     ticket_id: UUID,

@@ -11,6 +11,7 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.admin import require_admin
 
 from app.models.feedback import (
     FeedbackType,
@@ -139,6 +140,7 @@ async def get_my_feedback(
 @router.get(
     "/admin",
     response_model=list[FeedbackAdminResponse],
+    dependencies=[Depends(require_admin)],
 )
 async def admin_list_feedback(
     feedback_status: FeedbackStatus | None = Query(default=None),
@@ -173,6 +175,7 @@ async def admin_list_feedback(
 @router.get(
     "/admin/{feedback_id}",
     response_model=FeedbackAdminResponse,
+    dependencies=[Depends(require_admin)],
 )
 async def admin_get_feedback(
     feedback_id: UUID,
@@ -199,7 +202,7 @@ async def admin_get_feedback(
 async def admin_update_feedback(
     feedback_id: UUID,
     payload: FeedbackAdminUpdate,
-    admin_clerk_user_id: str | None = Query(default=None),
+    admin_clerk_user_id: str = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
 
@@ -224,7 +227,7 @@ async def admin_update_feedback(
 )
 async def admin_archive_feedback(
     feedback_id: UUID,
-    admin_clerk_user_id: str | None = Query(default=None),
+    admin_clerk_user_id: str = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
 
