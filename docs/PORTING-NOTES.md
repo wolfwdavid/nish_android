@@ -36,9 +36,9 @@ Three options were weighed:
 
 Upstream, the backend trusts a raw `clerk-user-id` header / `clerk_user_id` query param with **no token verification**. Phase 2 closed that gap on both sides while staying backward compatible:
 
-1. **Backend**: `core/clerk_jwt.py` middleware verifies `Authorization: Bearer` Clerk JWTs against the issuer's JWKS when `CLERK_JWT_ISSUER` is set, and the verified `sub` overrides any client-supplied identity. `CLERK_REQUIRE_JWT=true` disables the legacy trust-the-client path entirely.
+1. **Backend**: `core/clerk_jwt.py` middleware verifies `Authorization: Bearer` Clerk JWTs against the issuer's JWKS when `CLERK_JWT_ISSUER` is set, and the verified `sub` overrides any client-supplied identity. Without a verified token, writes and identity-bearing requests are rejected.
 2. **Android**: the official Clerk Android SDK (`com.clerk:clerk-android-api`) drives email+password sign-in when a publishable key is configured; the session JWT rides every request as a Bearer token. Keyless builds fall back to the dev sign-in.
-3. The dev header path remains for local development (issuer unset, or `CLERK_REQUIRE_JWT=false`).
+3. The dev header path remains for local development (issuer unset and `CLERK_DEV_TRUST_CLIENT_IDENTITY=true`).
 
 Integrating the Clerk SDK forced a toolchain bump: it requires **compileSdk 36** and is compiled with **Kotlin 2.4**, which pulled the project to AGP 8.11.1 / Gradle 8.13 / Kotlin 2.4.0 (and a `packaging` exclude for a duplicate `META-INF` resource from its transitive OkHttp 5).
 

@@ -42,13 +42,19 @@ class Settings(BaseSettings):
     CLERK_SECRET_KEY: str | None = None
 
     # Clerk JWT issuer (e.g. https://your-app.clerk.accounts.dev).
-    # When set, Authorization: Bearer tokens are verified against its JWKS
-    # and override any client-supplied clerk_user_id.
+    # Authorization: Bearer tokens are verified against its JWKS and their
+    # subject replaces any client-supplied clerk_user_id. Required: while it
+    # is unset, writes and identity-bearing requests are rejected.
     CLERK_JWT_ISSUER: str | None = None
 
-    # When true, raw clerk_user_id claims without a verified Bearer token
-    # are rejected (disables legacy trust-the-client identity).
-    CLERK_REQUIRE_JWT: bool = False
+    # Comma-separated origins allowed in a token's azp claim
+    # (e.g. https://devmaniac.com). Empty skips the azp check.
+    CLERK_AUTHORIZED_PARTIES: str = ""
+
+    # INSECURE, local development only: with no issuer configured, trust the
+    # client-supplied clerk_user_id instead of rejecting. Ignored once
+    # CLERK_JWT_ISSUER is set.
+    CLERK_DEV_TRUST_CLIENT_IDENTITY: bool = False
 
 
     # =========================================================
@@ -92,6 +98,15 @@ class Settings(BaseSettings):
             user_id.strip()
             for user_id in self.ADMIN_CLERK_USER_IDS.split(",")
             if user_id.strip()
+        ]
+
+
+    @property
+    def clerk_authorized_party_list(self) -> list[str]:
+        return [
+            party.strip()
+            for party in self.CLERK_AUTHORIZED_PARTIES.split(",")
+            if party.strip()
         ]
 
 

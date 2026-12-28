@@ -2,13 +2,14 @@
 
 FastAPI backend under `backend/`. Interactive Swagger docs at `<base-url>/docs` when running. Default dev base URL: `http://localhost:8000` (from the Android emulator: `http://10.0.2.2:8000`).
 
-## Auth model — important caveat
+## Auth model
 
-**The backend does not verify tokens.** `backend/app/core/auth.py` reads a raw `clerk-user-id` HTTP header (FastAPI's `Header` conversion of the `clerk_user_id` parameter) and looks that user up in the database. Several endpoints instead take `clerk_user_id` as a **query parameter**. There is no JWT validation, even though `CLERK_SECRET_KEY`/`CLERK_JWT_ISSUER` are provisioned in config.
+Route handlers still read the caller from a `clerk-user-id` header (`backend/app/core/auth.py`) or a `clerk_user_id` **query parameter**, but neither is trusted from the client: the JWT middleware (below) verifies `Authorization: Bearer <Clerk session JWT>` and overwrites both with the token's subject. Without a verified token, writes and any request carrying an identity are rejected.
 
 Consequences for clients:
-- The Android app's `AuthInterceptor` attaches `clerk-user-id: <id>` to every request, and passes `clerk_user_id=<id>` as a query param where an endpoint requires it (e.g. `/profile/me`).
-- Anyone who knows a user id can act as that user. **Dev-grade only.** Before any real release the backend must verify Clerk-issued JWTs and the app must adopt the Clerk Android SDK.
+- Send `Authorization: Bearer <session JWT>` on every write and every request for the caller's own data. A `clerk_user_id` sent alongside is ignored.
+- The Android app's `AuthInterceptor` sends only the Bearer token for a Clerk session. Its dev user (Settings) sends the raw `clerk-user-id` header and query param, which only a backend started with `CLERK_DEV_TRUST_CLIENT_IDENTITY=true` accepts.
+- The web client in `web/` sends no `Authorization` header yet, so against a backend with verification on, its writes and signed-in reads get 401 until `web/app/lib/api.js` attaches the Clerk session token.
 
 ## Pagination
 
@@ -56,13 +57,15 @@ All take `clerk_user_id` as a **required query parameter**.
 
 **409/404 as state-sync:** duplicate creates return 409 and missing deletes return 404; the Android repositories map both to "already in the requested state" so double-taps and stale UI never surface errors.
 
-## JWT verification middleware (backend, optional)
+## JWT verification middleware (backend)
 
-`backend/app/core/clerk_jwt.py` — enabled by setting `CLERK_JWT_ISSUER` (e.g. `https://your-app.clerk.accounts.dev`):
+`backend/app/core/clerk_jwt.py` — requires `CLERK_JWT_ISSUER` (e.g. `https://your-app.clerk.accounts.dev`):
 
-- Requests with `Authorization: Bearer <jwt>` are verified (RS256 against the issuer's JWKS, cached ~1h with rotation refetch). The token's `sub` **replaces** any client-supplied `clerk-user-id` header / `clerk_user_id` query param, so all existing endpoints work unchanged but identity can no longer be spoofed alongside a valid token. Invalid tokens → 401.
-- `CLERK_REQUIRE_JWT=true` additionally rejects raw identity claims without a token (turns off legacy trust-the-client mode).
-- Unset issuer → middleware is a pass-through (fully backward compatible).
+- Requests with `Authorization: Bearer <jwt>` are verified (RS256 against the issuer's JWKS, cached ~1h; refetches are at least 10s apart). The token's `sub` **replaces** any client-supplied `clerk-user-id` header / `clerk_user_id` query param (and the `clerk_user_id` in the `/sync_user` bodies). Invalid tokens → 401.
+- Without a token: any method other than GET/HEAD/OPTIONS, and any request carrying `clerk-user-id` / `clerk_user_id`, → 401. Anonymous GETs of public routes still work.
+- `CLERK_AUTHORIZED_PARTIES` (comma-separated origins, e.g. `https://devmaniac.com`): a token whose `azp` claim is not listed → 401. Tokens without `azp` (native apps) pass, as in Clerk's SDKs. Empty skips the check.
+- Unset issuer → the requests above get 503 (fails closed). `CLERK_DEV_TRUST_CLIENT_IDENTITY=true` restores trust-the-client identity for local development only; it is ignored once the issuer is set.
+- `CLERK_REQUIRE_JWT` is gone (its behavior is now always on).
 - New dependency: `pyjwt[crypto]` — run `poetry lock && poetry install` on the deploy machine.
 
 ## Remaining surface (not yet consumed by the app)
